@@ -4,6 +4,12 @@ EN | [RU](README.ru.md)
 
 Fills an icon's transparent corners with its own edge colors. No visible corners or circle. Works the same for circles and multicolor gradients.
 
+## Preview
+
+| Before | After |
+|---|---|
+| ![Steam icon](screenshots/steam.png) | ![Edge-extended](screenshots/steam-edge-extended-example.png) |
+
 ## Usage
 
 ### C++/Qt
