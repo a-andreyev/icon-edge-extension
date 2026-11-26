@@ -21,13 +21,15 @@ QImage tile = IconEdgeExtension::render(QImage("icon.png"), QSize(96, 96));
 // закешировать результат в QPixmap и рисовать как обычную иконку
 ```
 
-`Options::blurFraction` задаёт радиус размытия заливки как долю плитки, по умолчанию 0.025 (13px на 512px).
+`Options::blurFraction` задаёт стандартное отклонение (σ) размытия как долю короткой стороны плитки. По умолчанию 0.025: для 512×512 это 13 пикселей после округления.
 
 ### QML/QtQuick
 
-Оборачиваем в QQuickImageProvider:
+Подключите провайдер изображений из Qt Quick и зарегистрируйте его до загрузки QML:
 
 ```cpp
+#include "IconEdgeImageProvider.h"
+
 engine.addImageProvider("edge-extended", new IconEdgeImageProvider("/path/to/icons"));
 ```
 
@@ -37,18 +39,14 @@ Image { source: "image://edge-extended/steam.png" }
 
 ## Алгоритм
 
-1. Масштабируем иконку до размера плитки с непреумноженной альфой (SmoothTransformation).
-2. Заливка цветом ближайшего пикселя (chamfer distance transform): каждому прозрачному пикселю ставим цвет ближайшего непрозрачного.
-3. Размываем заливку, 3 прохода разделимого размытия прямоугольным ядром.
+1. Масштабируем иконку до размера плитки через `Qt::SmoothTransformation`; Qt может использовать внутри преумноженную альфу.
+2. Заполняем пиксели с альфой ≤ 128 цветом ближайшего пикселя с альфой > 128 по chamfer-расстоянию.
+3. Размываем заливку рекурсивным фильтром Гаусса Янга и ван Влита, с граничными условиями Триггса и Шдики.
 4. Накладываем чёткую иконку поверх заливки.
 
 ## Замечания
 
-Не переводить в преумноженную альфу, это сдвигает цвета на кромке.
-
-Масштабировать только билинейно (Qt::SmoothTransformation или PIL BILINEAR). LANCZOS и бикубический фильтр дают белый ореол по кромке.
-
-Работает на QImage/QPainter без OpenGL, одинаково на Linux BSP и Android BSP.
+Для обработки достаточно `QImage` и `QPainter`; OpenGL не нужен.
 
 Можно и на GPU: jump flooding для заливки ближайшим цветом, размытие в шейдере и альфа-наложение через Qt Quick ShaderEffect с GLSL ES. Оставлено на CPU, потому что в задачах вроде лаунчера иконка считается один раз и кешируется, покадровой работы нет, а CPU-путь не зависит от графического драйвера.
 
@@ -56,11 +54,6 @@ Image { source: "image://edge-extended/steam.png" }
 
 ## Ссылки
 
-Достраивание краёв (edge extension, outpainting), тот же приём, что наша заливка ближайшим цветом:
-
-- [LumaBrowser: OutpaintCanvas.md](https://github.com/amurgola/LumaBrowser/blob/fddb7c311b8e4cc0c33627d3dce6fed5ec913429/Documentation/core/image-server/region/OutpaintCanvas.md)
-- [Fooocus: modules/async_worker.py](https://github.com/lllyasviel/Fooocus/blob/main/modules/async_worker.py)
-- [ComfyUI: ImagePadForOutpaint](https://docs.comfy.org/built-in-nodes/ImagePadForOutpaint)
-- [Krita: plugins/tools/tool_crop/kis_tool_crop.cc](https://github.com/KDE/krita/blob/master/plugins/tools/tool_crop/kis_tool_crop.cc)
-
-Chamfer distance transform: [ScienceDirect](https://www.sciencedirect.com/topics/engineering/distance-propagation)
+- [G. Borgefors, *Distance transformations in digital images* (1986)](https://doi.org/10.1016/S0734-189X%2886%2980047-0)
+- [I. T. Young and L. J. van Vliet, *Recursive implementation of the Gaussian filter* (1995)](https://doi.org/10.1016/0165-1684%2895%2900020-E)
+- [B. Triggs and M. Sdika, *Boundary conditions for Young–van Vliet recursive filtering* (2006)](https://doi.org/10.1109/TSP.2006.871980)

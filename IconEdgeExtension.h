@@ -22,33 +22,79 @@ constexpr double kChamferDiagonal = std::numbers::sqrt2;
 const double kChamferDiagonal = std::sqrt(2.0);
 #endif
 const int kOpaqueAlphaThreshold = 128;
-const int kBlurPasses = 3;
 
-inline void boxBlurAxis(QImage &dst, const QImage &src, int radius, bool horizontal)
+inline void gaussianBlurAxis(QImage &dst, const QImage &src, double sigma, bool horizontal)
 {
     const int W = src.width();
     const int H = src.height();
     const int L = horizontal ? W : H;
     const int M = horizontal ? H : W;
 
+    // Young and van Vliet (1995), doi:10.1016/0165-1684(95)00020-E.
+    const double q = sigma >= 2.5 ? 0.98711 * sigma - 0.96330
+                                  : 3.97156 - 4.14554 * std::sqrt(1.0 - 0.26891 * sigma);
+    const double q2 = q * q;
+    const double q3 = q2 * q;
+    const double b0 = 1.57825 + 2.44413 * q + 1.4281 * q2 + 0.422205 * q3;
+    const double a1 = (2.44413 * q + 2.85619 * q2 + 1.26661 * q3) / b0;
+    const double a2 = -(1.4281 * q2 + 1.26661 * q3) / b0;
+    const double a3 = 0.422205 * q3 / b0;
+    const double gain = 1.0 - (a1 + a2 + a3);
+
+    // Triggs and Sdika (2006), doi:10.1109/TSP.2006.871980.
+    // Map the final causal state to the backward state for constant extension.
+    const double denominator = (1.0 + a1 - a2 + a3) * (1.0 + a2 + (a1 - a3) * a3);
+    double boundary[3] = {(1.0 - a2 - a3 * (a1 + a3)) / denominator,
+                          (a3 + a1) * (a2 + a3 * a1) / denominator,
+                          a3 * (a1 + a3 * a2) / denominator};
+    double tail[3][3];
+    for (auto &row : tail) {
+        const double first = boundary[0];
+        boundary[0] = row[0] = first * a1 + boundary[1];
+        boundary[1] = row[1] = first * a2 + boundary[2];
+        boundary[2] = row[2] = first * a3;
+    }
+
+    std::vector<double> chR(L), chG(L), chB(L);
     for (int j = 0; j < M; ++j) {
         const QRgb *hLine = horizontal ? reinterpret_cast<const QRgb *>(src.constScanLine(j)) : nullptr;
+        for (int i = 0; i < L; ++i) {
+            const QRgb px = horizontal ? hLine[i]
+                                       : reinterpret_cast<const QRgb *>(src.constScanLine(i))[j];
+            chR[i] = qRed(px);
+            chG[i] = qGreen(px);
+            chB[i] = qBlue(px);
+        }
+        double *ch[3] = {chR.data(), chG.data(), chB.data()};
+        for (int c = 0; c < 3; ++c) {
+            double *v = ch[c];
+            const double edge = v[L - 1];
+            double y1 = v[0], y2 = v[0], y3 = v[0];
+            for (int i = 0; i < L; ++i) {
+                const double y = gain * v[i] + a1 * y1 + a2 * y2 + a3 * y3;
+                y3 = y2;
+                y2 = y1;
+                y1 = y;
+                v[i] = y;
+            }
+            const auto outside = [&](int i) {
+                return edge + tail[i][0] * (y1 - edge) + tail[i][1] * (y2 - edge)
+                            + tail[i][2] * (y3 - edge);
+            };
+            double z1 = outside(0), z2 = outside(1), z3 = outside(2);
+            for (int i = L - 1; i >= 0; --i) {
+                const double z = gain * v[i] + a1 * z1 + a2 * z2 + a3 * z3;
+                z3 = z2;
+                z2 = z1;
+                z1 = z;
+                v[i] = z;
+            }
+        }
         QRgb *hDst = horizontal ? reinterpret_cast<QRgb *>(dst.scanLine(j)) : nullptr;
         for (int i = 0; i < L; ++i) {
-            int rSum = 0, gSum = 0, bSum = 0, cnt = 0;
-            for (int k = -radius; k <= radius; ++k) {
-                const int idx = i + k;
-                if (idx < 0 || idx >= L)
-                    continue;
-                const QRgb px = horizontal
-                    ? hLine[idx]
-                    : reinterpret_cast<const QRgb *>(src.constScanLine(idx))[j];
-                rSum += qRed(px);
-                gSum += qGreen(px);
-                bSum += qBlue(px);
-                ++cnt;
-            }
-            const QRgb out = qRgb(rSum / cnt, gSum / cnt, bSum / cnt);
+            const QRgb out = qRgb(qBound(0, int(chR[i] + 0.5), 255),
+                                  qBound(0, int(chG[i] + 0.5), 255),
+                                  qBound(0, int(chB[i] + 0.5), 255));
             if (horizontal)
                 hDst[i] = out;
             else
@@ -64,10 +110,8 @@ inline QImage blurRGB(const QImage &src, int radius)
 
     QImage a = src;
     QImage b(a.size(), a.format());
-    for (int pass = 0; pass < kBlurPasses; ++pass) {
-        boxBlurAxis(b, a, radius, true);
-        boxBlurAxis(a, b, radius, false);
-    }
+    gaussianBlurAxis(b, a, double(radius), true);
+    gaussianBlurAxis(a, b, double(radius), false);
     return a;
 }
 
