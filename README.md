@@ -6,6 +6,8 @@ Fills an icon's transparent corners with its own edge colors. No visible corners
 
 ## Usage
 
+### C++/Qt
+
 ```cpp
 #include "IconEdgeExtension.h"
 
@@ -14,6 +16,18 @@ QImage tile = IconEdgeExtension::render(QImage("icon.png"), QSize(96, 96));
 ```
 
 `Options::blurFraction` sets the fill blur radius as a fraction of the tile, default 0.025 (13px at 512px).
+
+### QML/QtQuick
+
+Wrap in a QQuickImageProvider:
+
+```cpp
+engine.addImageProvider("edge-extended", new IconEdgeImageProvider("/path/to/icons"));
+```
+
+```qml
+Image { source: "image://edge-extended/steam.png" }
+```
 
 ## Algorithm
 

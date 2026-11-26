@@ -6,6 +6,8 @@
 
 ## Применение
 
+### C++/Qt
+
 ```cpp
 #include "IconEdgeExtension.h"
 
@@ -14,6 +16,18 @@ QImage tile = IconEdgeExtension::render(QImage("icon.png"), QSize(96, 96));
 ```
 
 `Options::blurFraction` задаёт радиус размытия заливки как долю плитки, по умолчанию 0.025 (13px на 512px).
+
+### QML/QtQuick
+
+Оборачиваем в QQuickImageProvider:
+
+```cpp
+engine.addImageProvider("edge-extended", new IconEdgeImageProvider("/path/to/icons"));
+```
+
+```qml
+Image { source: "image://edge-extended/steam.png" }
+```
 
 ## Алгоритм
 
